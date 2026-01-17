@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="mm">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Tesla Turbine: Ultimate Cutaway</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Padauk:wght@400;700&display=swap');
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #050a10; /* Dark Navy Background */
+            font-family: 'Orbitron', sans-serif;
+        }
+
+        /* Full Screen Canvas */
+        canvas { display: block; }
+
+        /* UI Layer */
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            display: flex; flex-direction: column; justify-content: space-between;
+        }
+
+        /* Header */
+        header {
+            padding: 20px;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.9), transparent);
+            border-top: 4px solid #00ffff;
+        }
+        h1 { margin: 0; color: #00ffff; text-shadow: 0 0 10px #00ffff; font-size: 24px; }
+        .subtitle { color: #888; font-size: 12px; letter-spacing: 1px; margin-top: 5px; }
+
+        /* Reference Image Branding */
+        .science-daily {
+            position: absolute; top: 20px; right: 20px;
+            text-align: right; color: #fff;
+        }
+        .sd-logo { font-size: 20px; font-weight: bold; }
+        .sd-sub { font-size: 10px; color: #00ffff; }
+
+        /* Labels (Schematic Style) */
+        .label {
+            position: absolute; color: #fff; font-size: 12px; font-weight: bold;
+            text-transform: uppercase; padding: 5px 10px;
+            border: 1px solid rgba(255,255,255,0.3); background: rgba(0,0,0,0.5);
+            border-left: 3px solid #00ffff;
+        }
+
+        /* Bottom Controls */
+        .controls {
+            pointer-events: auto;
+            background: rgba(10, 20, 30, 0.9);
+            border-top: 2px solid #00ffff;
+            padding: 20px;
+            backdrop-filter: blur(5px);
+        }
+
+        .control-row {
+            display: flex; align-items: center; justify-content: space-between;
+            max-width: 600px; margin: 0 auto;
+        }
+
+        input[type=range] {
+            flex-grow: 1; margin: 0 20px; height: 6px;
+            -webkit-appearance: none; background: #333; border-radius: 3px; outline: none;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 20px; height: 20px;
+            background: #00ffff; border-radius: 50%; cursor: pointer;
+            box-shadow: 0 0 10px #00ffff; border: 2px solid #fff;
+        }
+
+        .stat-box { text-align: center; min-width: 80px; }
+        .val { font-size: 20px; color: #00ffff; font-weight: bold; }
+        .unit { font-size: 10px; color: #888; }
+        .high-v { color: #ffaa00; text-shadow: 0 0 10px #ffaa00; }
+
+    </style>
+</head>
+<body>
+
+    <canvas id="simCanvas"></canvas>
+
+    <div id="ui-layer">
+        <header>
+            <h1>BLADELESS TURBINE</h1>
+            <div class="subtitle">TRIBOELECTRIC GENERATOR CONCEPT</div>
+        </header>
+
+        <div class="science-daily">
+            <div class="sd-logo">Science Daily</div>
+            <div class="sd-sub">AI Visualization Mode</div>
+        </div>
+
+        <div class="label" style="top: 30%; left: 10%;">Compressed Air Inlet</div>
+        <div class="label" style="top: 20%; left: 45%;">Viscous Drag Discs</div>
+        <div class="label" style="top: 35%; right: 15%;">Dust Neutralization</div>
+
+        <div class="controls">
+            <div class="control-row">
+                <div class="stat-box">
+                    <div class="val" id="disp-press">0.00</div>
+                    <div class="unit">MPa (INPUT)</div>
+                </div>
+                
+                <input type="range" id="slider" min="0" max="0.3" step="0.001" value="0">
+                
+                <div class="stat-box">
+                    <div class="val" id="disp-rpm">0</div>
+                    <div class="unit">RPM</div>
+                </div>
+                <div class="stat-box">
+                    <div class="val high-v" id="disp-volt">0</div>
+                    <div class="unit">VOLTS</div>
+                </div>
+            </div>
+            <div style="text-align:center; color:#555; font-size:10px; margin-top:10px;">
+                SLIDE TO ACTIVATE TURBINE
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        let width, height;
+        let pressure = 0;
+        let rpm = 0;
+        let rotationOffset = 0; // For animating texture
+
+        // Particle System
+        const particles = [];
+        const sparks = [];
+
+        // Resize Handling
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // UI Binding
+        const slider = document.getElementById('slider');
+        const dispPress = document.getElementById('disp-press');
+        const dispRPM = document.getElementById('disp-rpm');
+        const dispVolt = document.getElementById('disp-volt');
+
+        slider.addEventListener('input', (e) => {
+            pressure = parseFloat(e.target.value);
+            dispPress.innerText = pressure.toFixed(2);
+        });
+
+        // --- DRAWING FUNCTIONS ---
+
+        function drawMetallicGradient(x, y, w, h, vertical = false) {
+            const grad = vertical 
+                ? ctx.createLinearGradient(x, y, x + w, y)
+                : ctx.createLinearGradient(x, y, x, y + h);
+            grad.addColorStop(0, '#222');
+            grad.addColorStop(0.2, '#555');
+            grad.addColorStop(0.5, '#fff'); // Shine
+            grad.addColorStop(0.8, '#555');
+            grad.addColorStop(1, '#222');
+            ctx.fillStyle = grad;
+            ctx.fillRect(x, y, w, h);
+        }
+
+        function drawInlet(cx, cy) {
+            // Inlet Pipes (Left Side)
+            const pipeH = 40;
+            const pipeW = 150;
+            const pipeX = cx - 350;
+            const pipeY1 = cy - 60;
+            const pipeY2 = cy + 60;
+
+            drawMetallicGradient(pipeX, pipeY1, pipeW, pipeH);
+            drawMetallicGradient(pipeX, pipeY2, pipeW, pipeH);
+
+            // Connectors
+            ctx.fillStyle = '#111';
+            ctx.fillRect(pipeX + pipeW, pipeY1 - 5, 20, pipeH + 10);
+            ctx.fillRect(pipeX + pipeW, pipeY2 - 5, 20, pipeH + 10);
+        }
+
+        function drawDiscs(cx, cy) {
+            const discCount = 8;
+            const discW = 20; // Width of disc edge (viewed from side)
+            const discH = 250;
+            const gap = 15;
+            const startX = cx - ((discCount * (discW + gap)) / 2);
+
+            // Draw Casing Background (Cutaway)
+            ctx.fillStyle = '#1a1a1a';
+            ctx.strokeStyle = '#444';
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.roundRect(startX - 40, cy - discH/2 - 20, (discCount * (discW+gap)) + 80, discH + 40, 20);
+            ctx.fill();
+            ctx.stroke();
+
+            // Draw Casing Top/Bottom Metal
+            drawMetallicGradient(startX - 40, cy - discH/2 - 30, (discCount * (discW+gap)) + 80, 10, true);
+            drawMetallicGradient(startX - 40, cy + discH/2 + 20, (discCount * (discW+gap)) + 80, 10, true);
+
+
+            // Draw Discs
+            for(let i=0; i<discCount; i++) {
+                const x = startX + i * (discW + gap);
+                const y = cy - discH/2;
+
+                // Disc Body
+                const grad = ctx.createLinearGradient(x, y, x + discW, y);
+                grad.addColorStop(0, '#888');
+                grad.addColorStop(0.5, '#eee');
+                grad.addColorStop(1, '#555');
+                ctx.fillStyle = grad;
+                
+                // Rotation Effect: Clip and draw moving stripes
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(x, y, discW, discH);
+                ctx.clip();
+                ctx.fill(); // Fill base metal
+
+                // Draw moving stripes
+                ctx.fillStyle = 'rgba(0,0,0,0.3)';
+                const stripeGap = 30;
+                // Move stripes based on rotationOffset
+                for(let j = -stripeGap; j < discH + stripeGap; j += stripeGap) {
+                    let stripeY = y + ((j + rotationOffset) % (discH + stripeGap));
+                    if (stripeY < y) stripeY += discH;
+                    ctx.fillRect(x, stripeY, discW, 10); // Dark stripe
+                }
+                ctx.restore();
+            }
+
+            // Shaft (Center)
+            ctx.fillStyle = '#333';
+            ctx.fillRect(startX - 20, cy - 10, (discCount * (discW+gap)) + 40, 20);
+        }
+
+        function drawTechBox(cx, cy) {
+            // Right side box (Dust Neutralization)
+            const boxX = cx + 250;
+            const boxY = cy - 50;
+            const boxW = 80;
+            const boxH = 100;
+
+            // Box Body
+            ctx.fillStyle = '#0a1520';
+            ctx.strokeStyle = '#00ffff';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(boxX, boxY, boxW, boxH);
+            ctx.fillStyle = 'rgba(0, 255, 255, 0.1)';
+            ctx.fillRect(boxX, boxY, boxW, boxH);
+
+            // Circuit Pattern
+            ctx.beginPath();
+            ctx.moveTo(boxX + 10, boxY + 10); ctx.lineTo(boxX + 70, boxY + 10);
+            ctx.moveTo(boxX + 10, boxY + 30); ctx.lineTo(boxX + 50, boxY + 30);
+            ctx.moveTo(boxX + 40, boxY + 50); ctx.lineTo(boxX + 40, boxY + 90);
+            ctx.strokeStyle = '#00ffff';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            // Glow Center
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = '#ffaa00';
+            ctx.fillStyle = '#ffaa00';
+            ctx.fillRect(boxX + 30, boxY + 40, 20, 20);
+            ctx.shadowBlur = 0;
+        }
+
+        function drawAirParticles(cx, cy) {
+            // Update & Draw Particles
+            // Flow: Left Inlet -> Between Discs -> Out
+            
+            // Spawn new particles if pressure > 0
+            if(pressure > 0) {
+                // Spawn Rate based on pressure
+                for(let k=0; k< Math.ceil(pressure*5); k++) {
+                    particles.push({
+                        x: cx - 400, // Start at inlet
+                        y: cy + (Math.random() - 0.5) * 100,
+                        vx: 5 + Math.random() * 5 + (pressure * 20),
+                        vy: (Math.random() - 0.5) * 2,
+                        life: 1.0,
+                        path: Math.random() > 0.5 ? 'top' : 'bottom' // Top or bottom inlet
+                    });
+                }
+            }
+
+            ctx.fillStyle = '#00ffff';
+            ctx.shadowBlur = 5;
+            ctx.shadowColor = '#00ffff';
+
+            for(let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                
+                // Movement
+                p.x += p.vx;
+                p.y += p.vy;
+
+                // Curve towards center as they approach discs
+                if(p.x > cx - 200 && p.x < cx + 200) {
+                     // Spiral/Drag effect simulation
+                     p.vy += (cy - p.y) * 0.05; // Pull to center
+                     p.vx *= 0.98; // Slow down slightly (Viscous drag)
+                     
+                     // Add rotation influence
+                     if(rpm > 0) {
+                         p.y += (Math.random()-0.5) * (rpm * 0.001); // Turbulence
+                     }
+                }
+
+                p.life -= 0.01;
+                
+                // Draw Arrow Head shape for flow
+                ctx.globalAlpha = p.life;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 2 + (pressure*2), 0, Math.PI*2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+
+                if(p.life <= 0 || p.x > cx + 400) {
+                    particles.splice(i, 1);
+                }
+            }
+            ctx.shadowBlur = 0;
+        }
+
+        function drawSparks(cx, cy) {
+            // Triboelectric Effect (Lightning)
+            if(rpm > 3000) {
+                // Spawn Sparks
+                if(Math.random() < (rpm/20000)) {
+                    sparks.push({
+                        x: cx + (Math.random() - 0.5) * 200, // In disc area
+                        y: cy + (Math.random() - 0.5) * 200,
+                        points: [],
+                        life: 5
+                    });
+                }
+            }
+
+            ctx.strokeStyle = '#ffaa00';
+            ctx.lineWidth = 2;
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = '#ffaa00';
+
+            for(let i = sparks.length - 1; i >= 0; i--) {
+                const s = sparks[i];
+                
+                // Generate jagged line on first frame
+                if(s.points.length === 0) {
+                    let curX = s.x;
+                    let curY = s.y;
+                    s.points.push({x: curX, y: curY});
+                    for(let j=0; j<5; j++) {
+                        curX += (Math.random() - 0.5) * 50;
+                        curY += (Math.random() - 0.5) * 50;
+                        s.points.push({x: curX, y: curY});
+                    }
+                }
+
+                ctx.globalAlpha = s.life / 5;
+                ctx.beginPath();
+                ctx.moveTo(s.points[0].x, s.points[0].y);
+                for(let j=1; j<s.points.length; j++) {
+                    ctx.lineTo(s.points[j].x, s.points[j].y);
+                }
+                ctx.stroke();
+                ctx.globalAlpha = 1;
+
+                s.life--;
+                if(s.life <= 0) sparks.splice(i, 1);
+            }
+            ctx.shadowBlur = 0;
+        }
+
+        function drawWireframeOverlay(cx, cy) {
+            // Draw schematic lines connecting parts
+            ctx.strokeStyle = 'rgba(0, 255, 255, 0.3)';
+            ctx.lineWidth = 1;
+            
+            // Line from Discs to Tech Box
+            ctx.beginPath();
+            ctx.moveTo(cx + 100, cy); 
+            ctx.lineTo(cx + 250, cy);
+            ctx.stroke();
+
+            // Arrows on line
+            if(rpm > 1000) {
+                const offset = (Date.now() / 10) % 20;
+                ctx.fillStyle = '#00ffff';
+                for(let x = cx + 120; x < cx + 250; x += 30) {
+                    ctx.beginPath();
+                    ctx.moveTo(x + offset, cy - 5);
+                    ctx.lineTo(x + offset + 10, cy);
+                    ctx.lineTo(x + offset, cy + 5);
+                    ctx.fill();
+                }
+            }
+        }
+
+        // --- MAIN LOOP ---
+        function animate() {
+            // Physics
+            const targetRPM = pressure * 12000;
+            rpm += (targetRPM - rpm) * 0.05;
+            rotationOffset += rpm * 0.05; // Speed of stripe movement
+            
+            // Stats Update
+            dispRPM.innerText = Math.floor(rpm);
+            dispVolt.innerText = Math.floor(rpm * 0.06);
+
+            // Clear
+            ctx.fillStyle = '#050a10';
+            ctx.fillRect(0, 0, width, height);
+
+            // Center Point
+            const cx = width / 2;
+            const cy = height / 2;
+
+            // Layers
+            drawInlet(cx, cy);
+            drawDiscs(cx, cy);
+            drawTechBox(cx, cy);
+            drawWireframeOverlay(cx, cy);
+            
+            // FX
+            drawAirParticles(cx, cy);
+            drawSparks(cx, cy);
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+
+    </script>
+</body>
+</html>
